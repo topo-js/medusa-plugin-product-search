@@ -110,7 +110,7 @@ Your project's own `configureStoreSearch` on `/store/search` runs after the plug
 | `name`         | `"product"`                             | the index name (`query.search({ entity })`, `/store/search`)                                                                          |
 | `fields`       |                                         | extra fields, built with `search` from `@medusajs/framework/utils`                                                                    |
 | `graph_fields` |                                         | extra `query.graph` fields to read for them                                                                                           |
-| `to_document`  |                                         | `(product) => ({ ...extra values })`, from the row (which holds `graph_fields`); returned keys overwrite base fields of the same name |
+| `to_document`  |                                         | `(product: Row) => ({ ...extra values })`, from the row (which holds `graph_fields`; type it as `ProductSearchRow & { ...those fields }`); returned keys overwrite base fields of the same name |
 | `events`       |                                         | more events that re-index products                                                                                                    |
 | `resolve_ids`  |                                         | `(event, context) => product ids`; return `undefined` to fall back to the plugin's mapping                                            |
 | `settings`     | `{ typo_tolerance: { enabled: true } }` | the index settings                                                                                                                    |
@@ -126,6 +126,7 @@ Add a field from a linked module, for example a brand, and re-index when a brand
 import { defineSearchIndex, search } from "@medusajs/framework/utils";
 import {
   createProductSearchIndex,
+  ProductSearchRow,
   resolveProductIds,
 } from "@topo-js/medusa-plugin-product-search/utils";
 
@@ -141,7 +142,9 @@ export default defineSearchIndex(
         .retrievable(),
     },
     graph_fields: ["brand.name"],
-    to_document: (product) => ({ brand: product.brand?.name?.trim() || null }),
+    to_document: (product: ProductSearchRow & { brand?: { name?: string | null } | null }) => ({
+      brand: product.brand?.name?.trim() || null,
+    }),
     events: ["brand.updated"],
     resolve_ids: async (event, { container: { query } }) => {
       if (event.name !== "brand.updated") {

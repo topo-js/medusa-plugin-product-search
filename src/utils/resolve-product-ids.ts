@@ -1,7 +1,22 @@
 import type {
+  ProductTypes,
   RemoteQueryFunction,
   SearchTypes,
 } from "@medusajs/framework/types";
+
+// The fields `relatedProductIds` reads per entity: `product_id` of a variant or
+// an option (a column the option DTO doesn't declare), an option value's
+// option, the products of a tag or a category. Relations can come back null.
+type ProductIdRow = { product_id?: string | null };
+
+type ProductOptionValueRow = { option?: ProductIdRow | null };
+
+type ProductsRow = {
+  products?: (Pick<ProductTypes.ProductDTO, "id"> | null)[] | null;
+};
+
+const productsOf = (row: ProductsRow) =>
+  (row.products ?? []).map((product) => product?.id);
 
 const RESOLVE_BATCH_SIZE = 200;
 
@@ -20,12 +35,12 @@ function payloadIds(data: unknown): string[] {
  * Deleted rows are soft-deleted, so they're still readable with `withDeleted`,
  * which is how a deleted variant or category still leads back to its products.
  */
-async function relatedProductIds(
+async function relatedProductIds<Row extends object>(
   query: RemoteQueryFunction,
   entity: string,
   fields: string[],
   ids: string[],
-  pick: (row: Record<string, any>) => (string | null | undefined)[],
+  pick: (row: Row) => (string | null | undefined)[],
   withDeleted: boolean,
 ): Promise<string[]> {
   const { data } = await query.graph({
@@ -37,8 +52,8 @@ async function relatedProductIds(
 
   // A row whose product was deleted with it can come back as null; the
   // product's own `product.deleted` removes its document.
-  return (data as (Record<string, any> | null)[])
-    .filter((row): row is Record<string, any> => Boolean(row))
+  return (data as (Row | null)[])
+    .filter((row): row is Row => Boolean(row))
     .flatMap(pick)
     .filter((id): id is string => Boolean(id));
 }
@@ -103,7 +118,7 @@ export async function resolveProductIds(
         "product_variant",
         ["product_id"],
         ids,
-        (row) => [row.product_id],
+        (row: ProductIdRow) => [row.product_id],
         deleted,
       );
     case "product-option":
@@ -112,7 +127,7 @@ export async function resolveProductIds(
         "product_option",
         ["product_id"],
         ids,
-        (row) => [row.product_id],
+        (row: ProductIdRow) => [row.product_id],
         deleted,
       );
     case "product-option-value":
@@ -121,7 +136,7 @@ export async function resolveProductIds(
         "product_option_value",
         ["option.product_id"],
         ids,
-        (row) => [row.option?.product_id],
+        (row: ProductOptionValueRow) => [row.option?.product_id],
         deleted,
       );
     case "product-tag":
@@ -130,7 +145,7 @@ export async function resolveProductIds(
         "product_tag",
         ["products.id"],
         ids,
-        (row) => (row.products ?? []).map((product: any) => product?.id),
+        productsOf,
         deleted,
       );
     case "product-category":
@@ -139,7 +154,7 @@ export async function resolveProductIds(
         "product_category",
         ["products.id"],
         ids,
-        (row) => (row.products ?? []).map((product: any) => product?.id),
+        productsOf,
         deleted,
       );
     case "sales-channel":

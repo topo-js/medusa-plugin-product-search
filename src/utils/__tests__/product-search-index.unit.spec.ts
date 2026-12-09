@@ -1,5 +1,6 @@
 import { search } from "@medusajs/framework/utils";
 import { PRODUCT_SEARCH_EVENTS } from "../events";
+import { ProductSearchRow } from "../product-document";
 import { createProductSearchIndex } from "../product-search-index";
 
 describe("createProductSearchIndex", () => {
@@ -36,7 +37,9 @@ describe("createProductSearchIndex", () => {
       fields: { brand: search.keyword().filterable().facetable() },
       graph_fields: ["brand.name"],
       events: ["brand.updated", "product.updated"],
-      to_document: (product) => ({ brand: product.brand?.name ?? null }),
+      to_document: (
+        product: ProductSearchRow & { brand?: { name?: string | null } | null },
+      ) => ({ brand: product.brand?.name ?? null }),
     });
 
     expect(definition.name).toBe("catalog");

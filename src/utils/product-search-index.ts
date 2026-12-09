@@ -25,6 +25,7 @@ import { resolveProductIds } from "./resolve-product-ids";
 export type ProductSearchIndexOptions<
   Currency extends string,
   Extra extends SearchTypes.SearchSchema,
+  Row extends ProductSearchRow = ProductSearchRow,
 > = {
   /**
    * The currencies to index prices in, lowercase (`["eur", "usd"]`). Each gets
@@ -45,11 +46,11 @@ export type ProductSearchIndexOptions<
   graph_fields?: string[];
   /**
    * Builds the extra fields' values from the product row, which also holds
-   * `graph_fields`. Returned keys overwrite base fields of the same name.
+   * `graph_fields`: type the parameter with them
+   * (`ProductSearchRow & { brand?: { name?: string | null } | null }`).
+   * Returned keys overwrite base fields of the same name.
    */
-  to_document?: (
-    product: ProductSearchRow & Record<string, any>,
-  ) => SearchTypes.InferSearchObjectValue<Extra>;
+  to_document?: (product: Row) => SearchTypes.InferSearchObjectValue<Extra>;
   /** More events that re-index products. Their payload `id` is read as product ids unless `resolve_ids` maps it. */
   events?: string[];
   /**
@@ -90,8 +91,9 @@ type ProductSearchSchema<
 export function createProductSearchIndex<
   Currency extends string,
   Extra extends SearchTypes.SearchSchema = Record<never, never>,
+  Row extends ProductSearchRow = ProductSearchRow,
 >(
-  options: ProductSearchIndexOptions<Currency, Extra>,
+  options: ProductSearchIndexOptions<Currency, Extra, Row>,
 ): SearchTypes.SearchIndexDefinitionInput<
   SearchFieldsSchema<ProductSearchSchema<Currency, Extra>>
 > {
@@ -112,8 +114,6 @@ export function createProductSearchIndex<
   } as ProductSearchSchema<Currency, Extra>);
 
   type Document = SearchTypes.InferSearchDocumentType<typeof fields>;
-
-  type Row = ProductSearchRow & Record<string, any>;
 
   const source = {
     fields: [
