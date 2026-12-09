@@ -1,0 +1,62 @@
+# Lint, type check, build, unit tests and integration tests (Postgres service) on every push to main and on pull requests.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: medusa
+          POSTGRES_PASSWORD: medusa
+          POSTGRES_DB: medusa
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      CI: true
+      # medusaIntegrationTestRunner creates its own database with these.
+      DB_HOST: localhost
+      DB_PORT: 5432
+      DB_USERNAME: medusa
+      DB_PASSWORD: medusa
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm install -g npm@latest
+
+      - run: npm ci
+
+      - run: npm run lint
+
+      - run: npm run typecheck
+
+      # The tests load the plugin from its build.
+      - run: npm run build
+
+      - run: npm run test:unit
+
+      - run: npm run test:integration:http
