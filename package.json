@@ -1,6 +1,6 @@
 {
   "name": "@topo-js/medusa-plugin-product-search",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Medusa 2 plugin with a ready-made product search index for the Search Module: calculated prices per currency (min, max, on sale), categories with their parents, options, SKUs, tags and sales channels, kept up to date by product, variant, option, tag, category and sales channel events. Opens it on /store/search.",
   "license": "MIT",
   "author": "TOPO",
