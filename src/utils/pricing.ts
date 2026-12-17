@@ -1,18 +1,28 @@
 import type { SearchTypes } from "@medusajs/framework/types";
-import { QueryContext, search } from "@medusajs/framework/utils";
+import {
+  calculateAmountsWithTax,
+  QueryContext,
+  search,
+} from "@medusajs/framework/utils";
+import { loadTaxRegions, type TaxContext, taxRateFor } from "./tax";
 
 // Read once per currency, since the Pricing Module calculates for a single
 // currency per query.
 const PRICE_GRAPH_FIELDS = [
   "id",
+  "type_id",
   "variants.calculated_price.calculated_amount",
   "variants.calculated_price.original_amount",
+  "variants.calculated_price.is_calculated_price_tax_inclusive",
+  "variants.calculated_price.is_original_price_tax_inclusive",
 ];
 
 type PricedVariant = {
   calculated_price?: {
     calculated_amount?: number | null;
     original_amount?: number | null;
+    is_calculated_price_tax_inclusive?: boolean | null;
+    is_original_price_tax_inclusive?: boolean | null;
   } | null;
   [key: string]: unknown;
 } | null;
@@ -137,14 +147,43 @@ export function toProductPricing<Currency extends string>(
   );
 }
 
+/** Several products' priced variants as one, to price a document over all of them. */
+export function mergePricingRows(
+  currencies: readonly string[],
+  rows: (ProductPricingRows | undefined)[],
+): ProductPricingRows {
+  return Object.fromEntries(
+    currencies.map((currency) => [
+      currency,
+      rows.flatMap((row) => row?.[currency] ?? []),
+    ]),
+  );
+}
+
+/** A price with the tax rate added, unless it already includes tax. */
+const withTax = (
+  amount: number | null | undefined,
+  rate: number,
+  includesTax: boolean | null | undefined,
+) =>
+  typeof amount === "number"
+    ? calculateAmountsWithTax({
+        amount,
+        includesTax: !!includesTax,
+        taxLines: [{ rate }],
+      }).priceWithTax
+    : amount;
+
 /**
- * The priced variants of the given products, per currency: one `query.graph`
- * read per currency, however many products there are.
+ * Each product's variants priced in every currency, one query per currency.
+ * With a tax context, amounts include the tax charged at that address, as
+ * `/store/products?country_code=` returns them (`calculated_amount_with_tax`).
  */
 export async function loadPricing(
   currencies: readonly string[],
   ids: string[],
-  { container }: SearchTypes.SearchIngestionContext,
+  context: SearchTypes.SearchIngestionContext,
+  taxContext?: TaxContext,
 ): Promise<Map<string, ProductPricingRows>> {
   const pricing = new Map<string, ProductPricingRows>();
 
@@ -152,9 +191,13 @@ export async function loadPricing(
     return pricing;
   }
 
+  const taxRegions = taxContext
+    ? await loadTaxRegions(context, taxContext)
+    : undefined;
+
   await Promise.all(
     currencies.map(async (currency) => {
-      const { data } = await container.query.graph({
+      const { data } = await context.container.query.graph({
         entity: "product",
         fields: PRICE_GRAPH_FIELDS,
         filters: { id: ids },
@@ -166,8 +209,32 @@ export async function loadPricing(
       });
 
       for (const product of data) {
+        const variants = product.variants as PricedVariant[] | null;
+        const rate = taxRegions ? taxRateFor(taxRegions, product) : 0;
         const rows = pricing.get(product.id) ?? {};
-        rows[currency] = product.variants as PricedVariant[] | null;
+        rows[currency] = taxRegions
+          ? (variants ?? []).map((variant) => {
+              const price = variant?.calculated_price;
+              return price
+                ? {
+                    ...variant,
+                    calculated_price: {
+                      ...price,
+                      calculated_amount: withTax(
+                        price.calculated_amount,
+                        rate,
+                        price.is_calculated_price_tax_inclusive,
+                      ),
+                      original_amount: withTax(
+                        price.original_amount,
+                        rate,
+                        price.is_original_price_tax_inclusive,
+                      ),
+                    },
+                  }
+                : variant;
+            })
+          : variants;
         pricing.set(product.id, rows);
       }
     }),

@@ -16,11 +16,13 @@ import {
 } from "./product-document";
 import {
   loadPricing,
+  mergePricingRows,
   PriceFields,
   priceFields,
   toProductPricing,
 } from "./pricing";
 import { resolveProductIds } from "./resolve-product-ids";
+import type { TaxContext } from "./tax";
 
 export type ProductSearchIndexOptions<
   Currency extends string,
@@ -51,6 +53,18 @@ export type ProductSearchIndexOptions<
    * Returned keys overwrite base fields of the same name.
    */
   to_document?: (product: Row) => SearchTypes.InferSearchObjectValue<Extra>;
+  /**
+   * The products whose variants price a document: its own by default. A
+   * product standing for a group (a configurable product) can return every
+   * member, so its min/max price and on-sale flag cover the whole group.
+   */
+  pricing_ids?: (product: Row) => string[];
+  /**
+   * Index prices with tax, as charged at this address (`{ country_code: "es" }`),
+   * when prices are stored without it but the store shows them with it. Uses
+   * the store's tax regions and rules (product, product type, default rate).
+   */
+  tax_context?: TaxContext;
   /** More events that re-index products. Their payload `id` is read as product ids unless `resolve_ids` maps it. */
   events?: string[];
   /**
@@ -126,17 +140,28 @@ export function createProductSearchIndex<
       rows: Row[],
       context: SearchTypes.SearchIngestionContext,
     ): Promise<Document[]> => {
+      const pricingIds = new Map(
+        rows.map((row) => [row.id, options.pricing_ids?.(row) ?? [row.id]]),
+      );
+
       const pricing = await loadPricing(
         currencies,
-        rows.map((row) => row.id),
+        [...new Set([...pricingIds.values()].flat())],
         context,
+        options.tax_context,
       );
 
       return rows.map(
         (row) =>
           ({
             ...toProductDocument(row),
-            ...toProductPricing(currencies, pricing.get(row.id)),
+            ...toProductPricing(
+              currencies,
+              mergePricingRows(
+                currencies,
+                pricingIds.get(row.id)!.map((id) => pricing.get(id)),
+              ),
+            ),
             ...(options.to_document?.(row) ?? {}),
           }) as Document,
       );

@@ -113,6 +113,8 @@ Your project's own `configureStoreSearch` on `/store/search` runs after the plug
 | `to_document`  |                                         | `(product: Row) => ({ ...extra values })`, from the row (which holds `graph_fields`; type it as `ProductSearchRow & { ...those fields }`); returned keys overwrite base fields of the same name |
 | `events`       |                                         | more events that re-index products                                                                                                    |
 | `resolve_ids`  |                                         | `(event, context) => product ids`; return `undefined` to fall back to the plugin's mapping                                            |
+| `pricing_ids`  |                                         | `(product: Row) => product ids` whose variants price the document (default: its own), e.g. every product of a group shown as one |
+| `tax_context`  |                                         | `{ country_code, province_code? }`: index prices with the tax charged at that address (product rule, product type rule, default rate), for stores that keep prices without tax but show them with it |
 | `settings`     | `{ typo_tolerance: { enabled: true } }` | the index settings                                                                                                                    |
 
 The plugin itself has no options.
